@@ -1,0 +1,98 @@
+// ============================================================================
+// ARCHIVED HISTORICAL PRISMA SCHEMA - POSTGRESQL PROVIDER (SUPERSEDED)
+// Project: PDH IPD Paperless - Pluakdaeng Hospital
+// Status: SUPERSEDED by MySQL 8.x Architecture RC01
+// Notice: DO NOT RUN MIGRATIONS WITH THIS SCHEMA.
+// ============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("HISTORICAL_DATABASE_URL")
+}
+
+model Patient {
+  id              String             @id @default(uuid()) @db.Uuid
+  nationalId      String?            @unique @map("national_id") @db.VarChar(13)
+  hn              String             @unique @db.VarChar(20)
+  firstName       String             @map("first_name") @db.VarChar(100)
+  lastName        String             @map("last_name") @db.VarChar(100)
+  dob             DateTime           @db.Date
+  gender          String             @db.VarChar(10)
+  bloodGroup      String?            @map("blood_group") @db.VarChar(10)
+  rhGroup         String?            @map("rh_group") @db.VarChar(5)
+  deathStatus     Boolean            @default(false) @map("death_status")
+  deathDatetime   DateTime?          @map("death_datetime") @db.Timestamptz
+  lockVersion     Int                @default(0) @map("lock_version")
+  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime           @updatedAt @map("updated_at") @db.Timestamptz
+
+  encounters      Encounter[]
+
+  @@map("patients")
+  @@schema("identity")
+}
+
+model Encounter {
+  id                String             @id @default(uuid()) @db.Uuid
+  patientId         String             @map("patient_id") @db.Uuid
+  an                String             @unique @db.VarChar(20)
+  vn                String?            @db.VarChar(20)
+  encounterType     String             @default("IPD") @map("encounter_type")
+  admissionDatetime DateTime           @map("admission_datetime") @db.Timestamptz
+  dischargeDatetime DateTime?          @map("discharge_datetime") @db.Timestamptz
+  dischargeStatus   String?            @map("discharge_status") @db.VarChar(50)
+  dischargeType     String?            @map("discharge_type") @db.VarChar(50)
+  attendingDoctorId String             @map("attending_doctor_id") @db.VarChar(64)
+  admissionWardId   String             @map("admission_ward_id") @db.VarChar(64)
+  currentWardId     String             @map("current_ward_id") @db.VarChar(64)
+  lockVersion       Int                @default(0) @map("lock_version")
+  createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime           @updatedAt @map("updated_at") @db.Timestamptz
+
+  patient           Patient            @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  bedAssignments    BedAssignment[]
+  diagnoses         Diagnosis[]
+
+  @@map("encounters")
+  @@schema("clinical")
+}
+
+model BedAssignment {
+  id              String             @id @default(uuid()) @db.Uuid
+  encounterId     String             @map("encounter_id") @db.Uuid
+  patientId       String             @map("patient_id") @db.Uuid
+  wardId          String             @map("ward_id") @db.VarChar(64)
+  bedId           String             @map("bed_id") @db.VarChar(64)
+  assignDatetime  DateTime           @map("assign_datetime") @db.Timestamptz
+  releaseDatetime DateTime?          @map("release_datetime") @db.Timestamptz
+  isActive        Boolean            @default(true) @map("is_active")
+  createdBy       String             @map("created_by") @db.VarChar(64)
+  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz
+
+  encounter       Encounter          @relation(fields: [encounterId], references: [id], onDelete: Restrict)
+
+  @@map("bed_assignments")
+  @@schema("clinical")
+}
+
+model Diagnosis {
+  id              String             @id @default(uuid()) @db.Uuid
+  encounterId     String             @map("encounter_id") @db.Uuid
+  patientId       String             @map("patient_id") @db.Uuid
+  icd10Code       String             @map("icd10_code") @db.VarChar(20)
+  diagnosisName   String             @map("diagnosis_name") @db.VarChar(255)
+  diagnosisType   String             @map("diagnosis_type") @db.VarChar(50)
+  isPrincipal     Boolean            @default(false) @map("is_principal")
+  diagnosedBy     String             @map("diagnosed_by") @db.VarChar(64)
+  diagnosedAt     DateTime           @map("diagnosed_at") @db.Timestamptz
+  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz
+
+  encounter       Encounter          @relation(fields: [encounterId], references: [id], onDelete: Restrict)
+
+  @@map("diagnoses")
+  @@schema("clinical")
+}
