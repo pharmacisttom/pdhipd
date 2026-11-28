@@ -1,0 +1,970 @@
+// ============================================================================
+// PROPOSED PRISMA SCHEMA - MYSQL 8.x PROVIDER (RC01)
+// Project: PDH IPD Paperless - Pluakdaeng Hospital
+// Target Engine: MySQL 8.x (Preferred: MySQL 8.4 LTS)
+// Database Name: pdhipdnext_db
+// Status: PROPOSAL ONLY - OFFLINE VERIFICATION
+// ============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// ----------------------------------------------------------------------------
+// DOMAIN: sys_ (System Configuration & Locks)
+// ----------------------------------------------------------------------------
+model SysConfig {
+  configKey   String   @id @map("config_key") @db.VarChar(100)
+  configValue String   @map("config_value") @db.Text
+  description String?  @db.VarChar(255)
+  isSensitive Boolean  @default(false) @map("is_sensitive")
+  updatedBy   String   @map("updated_by") @db.VarChar(64)
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@map("sys_configs")
+}
+
+model SysLock {
+  lockKey    String   @id @map("lock_key") @db.VarChar(100)
+  ownerId    String   @map("owner_id") @db.VarChar(100)
+  acquiredAt DateTime @map("acquired_at")
+  expiresAt  DateTime @map("expires_at")
+
+  @@index([expiresAt], map: "idx_sys_locks_expiry")
+  @@map("sys_locks")
+}
+
+// ----------------------------------------------------------------------------
+// DOMAIN: auth_ (Authentication & RBAC)
+// ----------------------------------------------------------------------------
+model AuthUser {
+  userId                String         @id @default(uuid()) @map("user_id") @db.Char(36)
+  username              String         @unique @db.VarChar(100)
+  passwordHash          String         @map("password_hash") @db.VarChar(255)
+  fullName              String         @map("full_name") @db.VarChar(150)
+  professionalLicenseNo String?        @map("professional_license_no") @db.VarChar(50)
+  hospitalRole          String         @map("hospital_role") @db.VarChar(50)
+  departmentId          String?        @map("department_id") @db.VarChar(50)
+  isActive              Boolean        @default(true) @map("is_active")
+  createdAt             DateTime       @default(now()) @map("created_at")
+  updatedAt             DateTime       @default(now()) @updatedAt @map("updated_at")
+
+  userRoles             AuthUserRole[]
+  sessions              AuthSession[]
+
+  @@map("auth_users")
+}
+
+model AuthRole {
+  roleId      String         @id @map("role_id") @db.VarChar(50)
+  roleName    String         @map("role_name") @db.VarChar(100)
+  description String?        @db.VarChar(255)
+  createdAt   DateTime       @default(now()) @map("created_at")
+
+  userRoles   AuthUserRole[]
+
+  @@map("auth_roles")
+}
+
+model AuthUserRole {
+  userId     String   @map("user_id") @db.Char(36)
+  roleId     String   @map("role_id") @db.VarChar(50)
+  assignedAt DateTime @default(now()) @map("assigned_at")
+
+  user       AuthUser @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  role       AuthRole @relation(fields: [roleId], references: [roleId], onDelete: Cascade)
+
+  @@id([userId, roleId])
+  @@map("auth_user_roles")
+}
+
+model AuthSession {
+  sessionId String   @id @default(uuid()) @map("session_id") @db.Char(36)
+  userId    String   @map("user_id") @db.Char(36)
+  tokenHash String   @map("token_hash") @db.VarChar(255)
+  ipAddress String?  @map("ip_address") @db.VarChar(45)
+  userAgent String?  @map("user_agent") @db.VarChar(255)
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user      AuthUser @relation(fields: [userId], references: [userId], onDelete: Cascade)
+
+  @@index([userId], map: "idx_auth_sessions_user")
+  @@index([expiresAt], map: "idx_auth_sessions_expiry")
+  @@map("auth_sessions")
+}
+
+// ----------------------------------------------------------------------------
+// DOMAIN: mst_ (Master Data)
+// ----------------------------------------------------------------------------
+model MstWard {
+  wardId         String          @id @map("ward_id") @db.VarChar(50)
+  wardCode       String          @unique @map("ward_code") @db.VarChar(20)
+  wardName       String          @map("ward_name") @db.VarChar(100)
+  building       String?         @db.VarChar(50)
+  floor          String?         @db.VarChar(20)
+  isActive       Boolean         @default(true) @map("is_active")
+  createdAt      DateTime        @default(now()) @map("created_at")
+
+  beds           MstBed[]
+  admissionEncs  EncEncounter[]  @relation("AdmissionWard")
+  currentEncs    EncEncounter[]  @relation("CurrentWard")
+  bedAssignments AdtBedAssignment[]
+
+  @@map("mst_wards")
+}
+
+model MstBed {
+  bedId          String          @id @map("bed_id") @db.VarChar(50)
+  wardId         String          @map("ward_id") @db.VarChar(50)
+  bedNumber      String          @map("bed_number") @db.VarChar(20)
+  bedType        String          @default("STANDARD") @map("bed_type") @db.VarChar(50)
+  isOccupied     Boolean         @default(false) @map("is_occupied")
+  isActive       Boolean         @default(true) @map("is_active")
+  createdAt      DateTime        @default(now()) @map("created_at")
+
+  ward           MstWard         @relation(fields: [wardId], references: [wardId], onDelete: Restrict)
+  bedAssignments AdtBedAssignment[]
+
+  @@unique([wardId, bedNumber], map: "uq_mst_bed_ward_num")
+  @@map("mst_beds")
+}
+
+model MstIcd10 {
+  code          String        @id @db.VarChar(20)
+  descriptionEn String        @map("description_en") @db.VarChar(255)
+  descriptionTh String?       @map("description_th") @db.VarChar(255)
+  isActive      Boolean       @default(true) @map("is_active")
+
+  diagnoses     DxDiagnosis[]
+
+  @@map("mst_icd10")
+}
+
+model MstDrug {
+  drugId            String               @id @map("drug_id") @db.VarChar(50)
+  drugCode          String               @unique @map("drug_code") @db.VarChar(50)
+  genericName       String               @map("generic_name") @db.VarChar(255)
+  tradeName         String?              @map("trade_name") @db.VarChar(255)
+  strength          String?              @db.VarChar(100)
+  dosageForm        String?              @map("dosage_form") @db.VarChar(50)
+  isHighAlert       Boolean              @default(false) @map("is_high_alert")
+  isActive          Boolean              @default(true) @map("is_active")
+  createdAt         DateTime             @default(now()) @map("created_at")
+
+  allergies         PatAllergy[]
+  medicationOrders  PhaMedicationOrder[]
+  adrReports        AdrReport[]
+
+  @@map("mst_drugs")
+}
+
+// ----------------------------------------------------------------------------
+// DOMAIN: pat_ (Canonical Patient & Demographics)
+// ----------------------------------------------------------------------------
+model PatPatient {
+  patientId     String                 @id @default(uuid()) @map("patient_id") @db.Char(36)
+  hn            String                 @unique @db.VarChar(20)
+  nationalId    String?                @map("national_id") @db.VarChar(20)
+  passportNo    String?                @map("passport_no") @db.VarChar(30)
+  title         String?                @db.VarChar(30)
+  firstName     String                 @map("first_name") @db.VarChar(100)
+  lastName      String                 @map("last_name") @db.VarChar(100)
+  dob           DateTime               @db.Date
+  gender        String                 @db.VarChar(10)
+  bloodGroup    String?                @map("blood_group") @db.VarChar(10)
+  rhGroup       String?                @map("rh_group") @db.VarChar(10)
+  phoneNumber   String?                @map("phone_number") @db.VarChar(30)
+  addressText   String?                @map("address_text") @db.Text
+  deathStatus   Boolean                @default(false) @map("death_status")
+  deathDatetime DateTime?              @map("death_datetime")
+  lockVersion   Int                    @default(0) @map("lock_version")
+  createdAt     DateTime               @default(now()) @map("created_at")
+  updatedAt     DateTime               @default(now()) @updatedAt @map("updated_at")
+
+  externalIdentifiers PatExternalIdentifier[]
+  allergies           PatAllergy[]
+  encounters          EncEncounter[]
+  bedAssignments      AdtBedAssignment[]
+  clinicalNotes       ClnClinicalNote[]
+  vitalSigns          ClnVitalSign[]
+  diagnoses           DxDiagnosis[]
+  orders              OrdOrder[]
+  medicationOrders    PhaMedicationOrder[]
+  administrations     EmarAdministration[]
+  bcmaScans           BcmaScan[]
+  assessments         NurAssessment[]
+  reconciliations     MedrecReconciliation[]
+  adrReports          AdrReport[]
+  labRequests         LabRequest[]
+  radRequests         RadRequest[]
+  infections          IcInfection[]
+  dischargeSummaries  DscDischargeSummary[]
+  qaIncidents         QaIncident[]
+
+  @@index([dob], map: "idx_pat_dob")
+  @@index([lastName, firstName], map: "idx_pat_name")
+  @@map("pat_patients")
+}
+
+model PatExternalIdentifier {
+  identifierId       String     @id @default(uuid()) @map("identifier_id") @db.Char(36)
+  patientId          String     @map("patient_id") @db.Char(36)
+  sourceNamespace    String     @map("source_namespace") @db.VarChar(100)
+  sourceSystem       String     @map("source_system") @db.VarChar(100)
+  sourceDatabase     String     @map("source_database") @db.VarChar(100)
+  sourceTable        String     @map("source_table") @db.VarChar(100)
+  sourceKey          String     @map("source_key") @db.VarChar(100)
+  idType             String     @map("id_type") @db.VarChar(50)
+  identifierValue    String     @map("identifier_value") @db.VarChar(100)
+  evidenceDate       DateTime   @map("evidence_date")
+  provenance         String     @db.VarChar(255)
+  verificationStatus String     @default("NOT_VERIFIED") @map("verification_status") @db.VarChar(50)
+  isPrimary          Boolean    @default(false) @map("is_primary")
+  createdAt          DateTime   @default(now()) @map("created_at")
+
+  patient            PatPatient @relation(fields: [patientId], references: [patientId], onDelete: Restrict)
+
+  @@unique([sourceSystem, sourceTable, sourceKey, idType], map: "uq_pat_ext_id")
+  @@index([idType, identifierValue], map: "idx_pat_ext_val")
+  @@map("pat_external_identifiers")
+}
+
+model PatAllergy {
+  allergyId          String     @id @default(uuid()) @map("allergy_id") @db.Char(36)
+  patientId          String     @map("patient_id") @db.Char(36)
+  drugId             String?    @map("drug_id") @db.VarChar(50)
+  allergenName       String     @map("allergen_name") @db.VarChar(255)
+  reactionSymptoms   String     @map("reaction_symptoms") @db.Text
+  severityLevel      String     @default("MODERATE") @map("severity_level") @db.VarChar(50)
+  verificationStatus String     @default("UNCONFIRMED") @map("verification_status") @db.VarChar(50)
+  reportedAt         DateTime   @default(now()) @map("reported_at")
+  verifiedBy         String?    @map("verified_by") @db.Char(36)
+  verifiedAt         DateTime?  @map("verified_at")
+  createdAt          DateTime   @default(now()) @map("created_at")
+
+  patient            PatPatient @relation(fields: [patientId], references: [patientId], onDelete: Restrict)
+  drug               MstDrug?   @relation(fields: [drugId], references: [drugId], onDelete: Restrict)
+
+  @@index([patientId], map: "idx_pat_allergies_pat")
+  @@map("pat_allergies")
+}
+
+// ----------------------------------------------------------------------------
+// DOMAIN: enc_ (Canonical Encounter & Hospital Stay)
+// ----------------------------------------------------------------------------
+model EncEncounter {
+  encounterId       String     @id @default(uuid()) @map("encounter_id") @db.Char(36)
+  patientId         String     @map("patient_id") @db.Char(36)
+  an                String     @unique @db.VarChar(20)
+  vn                String?    @db.VarChar(20)
+  encounterType     String     @default("IPD") @map("encounter_type") @db.VarChar(30)
+  admissionDatetime DateTime   @map("admission_datetime")
+  dischargeDatetime DateTime?  @map("discharge_datetime")
+  dischargeStatus   String?    @map("discharge_status") @db.VarChar(50)
+  dischargeType     String?    @map("discharge_type") @db.VarChar(50)
+  attendingDoctorId String     @map("attending_doctor_id") @db.Char(36)
+  admissionWardId   String     @map("admission_ward_id") @db.VarChar(50)
+  currentWardId     String     @map("current_ward_id") @db.VarChar(50)
+  lockVersion       Int        @default(0) @map("lock_version")
+  createdAt         DateTime   @default(now()) @map("created_at")
+  updatedAt         DateTime   @default(now()) @updatedAt @map("updated_at")
+
+  patient           PatPatient @relation(fields: [patientId], references: [patientId], onDelete: Restrict)
+  admissionWard     MstWard    @relation("AdmissionWard", fields: [admissionWardId], references: [wardId], onDelete: Restrict)
+  currentWard       MstWard    @relation("CurrentWard", fields: [currentWardId], references: [wardId], onDelete: Restrict)
+
+  externalIdentifiers EncExternalIdentifier[]
+  bedAssignments      AdtBedAssignment[]
+  transfers           AdtTransfer[]
+  clinicalNotes       ClnClinicalNote[]
+  vitalSigns          ClnVitalSign[]
+  diagnoses           DxDiagnosis[]
+  orders              OrdOrder[]
+  medicationOrders    PhaMedicationOrder[]
+  administrations     EmarAdministration[]
+  assessments         NurAssessment[]
+  carePlans           NurCarePlan[]
+  reconciliations     MedrecReconciliation[]
+  adrReports          AdrReport[]
+  labRequests         LabRequest[]
+  radRequests         RadRequest[]
+  orBookings          OrBooking[]
+  crossmatchRequests  BbCrossmatchRequest[]
+  transfusions        BbTransfusion[]
+  dietOrders          NutDietOrder[]
+  infections          IcInfection[]
+  dischargeSummaries  DscDischargeSummary[]
+  medicalRecords      MrMedicalRecord[]
+  drgCalculations     DrgCalculation[]
+  billingClaims       ClaimBilling[]
+  qaIncidents         QaIncident[]
+
+  @@index([patientId], map: "idx_enc_patient")
+  @@index([admissionDatetime], map: "idx_enc_admission")
+  @@index([currentWardId], map: "idx_enc_ward")
+  @@map("enc_encounters")
+}
+
+model EncExternalIdentifier {
+  identifierId       String       @id @default(uuid()) @map("identifier_id") @db.Char(36)
+  encounterId        String       @map("encounter_id") @db.Char(36)
+  sourceNamespace    String       @map("source_namespace") @db.VarChar(100)
+  sourceSystem       String       @map("source_system") @db.VarChar(100)
+  sourceDatabase     String       @map("source_database") @db.VarChar(100)
+  sourceTable        String       @map("source_table") @db.VarChar(100)
+  sourceKey          String       @map("source_key") @db.VarChar(100)
+  idType             String       @map("id_type") @db.VarChar(50)
+  identifierValue    String       @map("identifier_value") @db.VarChar(100)
+  evidenceDate       DateTime     @map("evidence_date")
+  provenance         String       @db.VarChar(255)
+  verificationStatus String       @default("NOT_VERIFIED") @map("verification_status") @db.VarChar(50)
+  createdAt          DateTime     @default(now()) @map("created_at")
+
+  encounter          EncEncounter @relation(fields: [encounterId], references: [encounterId], onDelete: Restrict)
+
+  @@unique([sourceSystem, sourceTable, sourceKey, idType], map: "uq_enc_ext_id")
+  @@index([idType, identifierValue], map: "idx_enc_ext_val")
+  @@map("enc_external_identifiers")
+}
+
+// ----------------------------------------------------------------------------
+// DOMAIN: adt_ (Admission, Discharge & Bed Assignment)
+// ----------------------------------------------------------------------------
+model AdtBedAssignment {
+  assignmentId    String       @id @default(uuid()) @map("assignment_id") @db.Char(36)
+  encounterId     String       @map("encounter_id") @db.Char(36)
+  patientId       String       @map("patient_id") @db.Char(36)
+  wardId          String       @map("ward_id") @db.VarChar(50)
+  bedId           String       @map("bed_id") @db.VarChar(50)
+  assignDatetime  DateTime     @map("assign_datetime")
+  releaseDatetime DateTime?    @map("release_datetime")
+  isActive        Boolean      @default(true) @map("is_active")
+  activeBedKey    String?      @unique(map: "uq_adt_active_bed") @map("active_bed_key") @db.VarChar(64) // Stored Generated Column in MySQL
+  createdBy       String       @map("created_by") @db.Char(36)
+  createdAt       DateTime     @default(now()) @map("created_at")
+
+  encounter       EncEncounter @relation(fields: [encounterId], references: [encounterId], onDelete: Restrict)
+  patient         PatPatient   @relation(fields: [patientId], references: [patientId], onDelete: Restrict)
+  ward            MstWard      @relation(fields: [wardId], references: [wardId], onDelete: Restrict)
+  bed             MstBed       @relation(fields: [bedId], references: [bedId], onDelete: Restrict)
+
+  @@index([encounterId], map: "idx_adt_enc")
+  @@index([patientId], map: "idx_adt_pat")
+  @@map("adt_bed_assignments")
+}
+
+model AdtTransfer {
+  transferId     String       @id @default(uuid()) @map("transfer_id") @db.Char(36)
+  encounterId    String       @map("encounter_id") @db.Char(36)
+  fromWardId     String       @map("from_ward_id") @db.VarChar(50)
+  toWardId       String       @map("to_ward_id") @db.VarChar(50)
+  transferStatus String       @default("REQUESTED") @map("transfer_status") @db.VarChar(30)
+  requestedAt    DateTime     @default(now()) @map("requested_at")
+  completedAt    DateTime?    @map("completed_at")
+  requestedBy    String       @map("requested_by") @db.Char(36)
+
+  encounter      EncEncounter @relation(fields: [encounterId], references: [encounterId], onDelete: Restrict)
+
+  @@map("adt_transfers")
+}
+
+// ----------------------------------------------------------------------------
+// DOMAIN: cln_ (Clinical Documentation & Vitals)
+// ----------------------------------------------------------------------------
+model ClnClinicalNote {
+  noteId          String                 @id @default(uuid()) @map("note_id") @db.Char(36)
+  encounterId     String                 @map("encounter_id") @db.Char(36)
+  patientId       String                 @map("patient_id") @db.Char(36)
+  noteType        String                 @map("note_type") @db.VarChar(50)
+  title           String                 @db.VarChar(200)
+  content         String                 @db.LongText
+  authorId        String                 @map("author_id") @db.Char(36)
+  isSigned        Boolean                @default(false) @map("is_signed")
+  signedAt        DateTime?              @map("signed_at")
+  signerId        String?                @map("signer_id") @db.Char(36)
+  signatureDigest String?                @map("signature_digest") @db.VarChar(128)
+  lockVersion     Int                    @default(0) @map("lock_version")
+  createdAt       DateTime               @default(now()) @map("created_at")
+  updatedAt       DateTime               @default(now()) @updatedAt @map("updated_at")
+
+  encounter       EncEncounter           @relation(fields: [encounterId], references: [encounterId], onDelete: Restrict)
+  patient         PatPatient             @relation(fields: [patientId], references: [patientId], onDelete: Restrict)
+  versions        ClnDocumentVersion[]
+
+  @@index([encounterId], map: "idx_cln_enc")
+  @@index([patientId], map: "idx_cln_pat")
+  @@map("cln_clinical_notes")
+}
+
+model ClnDocumentVersion {
+  versionId       String          @id @default(uuid()) @map("version_id") @db.Char(36)
+  noteId          String          @map("note_id") @db.Char(36)
+  versionNumber   Int             @map("version_number")
+  snapshotContent String          @map("snapshot_content") @db.LongText
+  snapshotDigest  String          @map("snapshot_digest") @db.VarChar(128)
+  modifiedBy      String          @map("modified_by") @db.Char(36)
+  modifiedAt      DateTime        @default(now()) @map("modified_at")
+  editReason      String          @map("edit_reason") @db.VarChar(255)
+
+  clinicalNote    ClnClinicalNote @relation(fields: [noteId], references: [noteId], onDelete: Restrict)
+
+  @@unique([noteId, versionNumber], map: "uq_cln_doc_ver")
+  @@map("cln_document_versions")
+}
+
+model ClnVitalSign {
+  vitalId        String       @id @default(uuid()) @map("vital_id") @db.Char(36)
+  encounterId    String       @map("encounter_id") @db.Char(36)
+  patientId      String       @map("patient_id") @db.Char(36)
+  recordDatetime DateTime     @map("record_datetime")
+  temperature    Decimal?     @db.Decimal(4, 1)
+  heartRate      Int?         @map("heart_rate")
+  respiratoryRate Int?        @map("respiratory_rate")
+  systolicBp     Int?         @map("systolic_bp")
+  diastolicBp    Int?         @map("diastolic_bp")
+  spo2           Decimal?     @db.Decimal(4, 1)
+  painScore      Int?         @map("pain_score")
+  recordedBy     String       @map("recorded_by") @db.Char(36)
+  createdAt      DateTime     @default(now()) @map("created_at")
+
+  encounter      EncEncounter @relation(fields: [encounterId], references: [encounterId], onDelete: Restrict)
+  patient        PatPatient   @relation(fields: [patientId], references: [patientId], onDelete: Restrict)
+
+  @@index([encounterId, recordDatetime], map: "idx_vitals_enc_time")
+  @@map("cln_vital_signs")
+}
+
+// ----------------------------------------------------------------------------
+// DOMAIN: dx_ (Diagnoses)
+// ----------------------------------------------------------------------------
+model DxDiagnosis {
+  diagnosisId    String       @id @default(uuid()) @map("diagnosis_id") @db.Char(36)
+  encounterId    String       @map("encounter_id") @db.Char(36)
+  patientId      String       @map("patient_id") @db.Char(36)
+  icd10Code      String       @map("icd10_code") @db.VarChar(20)
+  diagnosisName  String       @map("diagnosis_name") @db.VarChar(255)
+  diagnosisType  String       @map("diagnosis_type") @db.VarChar(50)
+  isPrincipal    Boolean      @default(false) @map("is_principal")
+  principalDxKey String?      @unique(map: "uq_dx_principal") @map("principal_dx_key") @db.VarChar(64) // Stored Generated Column in MySQL
+  diagnosedBy    String       @map("diagnosed_by") @db.Char(36)
+  diagnosedAt    DateTime     @map("diagnosed_at")
+  createdAt      DateTime     @default(now()) @map("created_at")
+
+  encounter      EncEncounter @relation(fields: [encounterId], references: [encounterId], onDelete: Restrict)
+  patient        PatPatient   @relation(fields: [patientId], references: [patientId], onDelete: Restrict)
+  icd10          MstIcd10     @relation(fields: [icd10Code], references: [code], onDelete: Restrict)
+
+  @@index([encounterId], map: "idx_dx_enc")
+  @@index([icd10Code], map: "idx_dx_code")
+  @@map("dx_diagnoses")
+}
+
+// ----------------------------------------------------------------------------
+// DOMAIN: ord_ (General Orders)
+// ----------------------------------------------------------------------------
+model OrdOrder {
+  orderId         String         @id @default(uuid()) @map("order_id") @db.Char(36)
+  encounterId     String         @map("encounter_id") @db.Char(36)
+  patientId       String         @map("patient_id") @db.Char(36)
+  orderCategory   String         @map("order_category") @db.VarChar(50)
+  idempotencyKey  String         @unique @map("idempotency_key") @db.VarChar(64)
+  orderDatetime   DateTime       @map("order_datetime")
+  orderingDoctorId String        @map("ordering_doctor_id") @db.Char(36)
+  orderStatus     String         @default("ACTIVE") @map("order_status") @db.VarChar(30)
+  createdAt       DateTime       @default(now()) @map("created_at")
+  updatedAt       DateTime       @default(now()) @updatedAt @map("updated_at")
+
+  encounter       EncEncounter   @relation(fields: [encounterId], references: [encounterId], onDelete: Restrict)
+  patient         PatPatient     @relation(fields: [patientId], references: [patientId], onDelete: Restrict)
+
+  medicationOrders PhaMedicationOrder[]
+  labRequests      LabRequest[]
+  radRequests      RadRequest[]
+
+  @@index([encounterId], map: "idx_ord_enc")
+  @@map("ord_orders")
+}
+
+// ----------------------------------------------------------------------------
+// DOMAIN: pha_ (Pharmacy Orders)
+// ----------------------------------------------------------------------------
+model PhaMedicationOrder {
+  medOrderId          String               @id @default(uuid()) @map("med_order_id") @db.Char(36)
+  orderId             String               @map("order_id") @db.Char(36)
+  encounterId         String               @map("encounter_id") @db.Char(36)
+  patientId           String               @map("patient_id") @db.Char(36)
+  drugId              String               @map("drug_id") @db.VarChar(50)
+  drugName            String               @map("drug_name") @db.VarChar(255)
+  dose                Decimal              @db.Decimal(10, 3)
+  unit                String               @db.VarChar(50)
+  route               String               @db.VarChar(50)
+  frequency           String               @db.VarChar(50)
+  orderType           String               @default("CONTINUOUS") @map("order_type") @db.VarChar(30)
+  startDatetime       DateTime             @map("start_datetime")
+  endDatetime         DateTime?            @map("end_datetime")
+  idempotencyKey      String               @unique @map("idempotency_key") @db.VarChar(64)
+  verificationStatus  String               @default("PENDING") @map("verification_status") @db.VarChar(50)
+  verifiedBy          String?              @map("verified_by") @db.Char(36)
+  verifiedAt          DateTime?            @map("verified_at")
+  specialInstructions String?              @map("special_instructions") @db.Text
+  lockVersion         Int                  @default(0) @map("lock_version")
+  createdAt           DateTime             @default(now()) @map("created_at")
+  updatedAt           DateTime             @default(now()) @updatedAt @map("updated_at")
+
+  order               OrdOrder             @relation(fields: [orderId], references: [orderId], onDelete: Cascade)
+  encounter           EncEncounter         @relation(fields: [encounterId], references: [encounterId], onDelete: Restrict)
+  patient             PatPatient           @relation(fields: [patientId], references: [patientId], onDelete: Restrict)
+  drug                MstDrug              @relation(fields: [drugId], references: [drugId], onDelete: Restrict)
+  administrations     EmarAdministration[]
+
+  @@index([encounterId], map: "idx_pha_enc")
+  @@index([verificationStatus], map: "idx_pha_status")
+  @@map("pha_medication_orders")
+}
+
+// ----------------------------------------------------------------------------
+// DOMAIN: emar_ (eMAR Administration)
+// ----------------------------------------------------------------------------
+model EmarAdministration {
+  adminId           String             @id @default(uuid()) @map("admin_id") @db.Char(36)
+  medOrderId        String             @map("med_order_id") @db.Char(36)
+  encounterId       String             @map("encounter_id") @db.Char(36)
+  patientId         String             @map("patient_id") @db.Char(36)
+  scheduledDatetime DateTime           @map("scheduled_datetime")
+  actualAdminDatetime DateTime?        @map("actual_admin_datetime")
+  adminStatus       String             @default("PENDING") @map("admin_status") @db.VarChar(50)
+  administeredBy    String?            @map("administered_by") @db.Char(36)
+  doseGiven         Decimal?           @map("dose_given") @db.Decimal(10, 3)
+  unit              String?            @db.VarChar(50)
+  route             String?            @db.VarChar(50)
+  notes             String?            @db.Text
+  adminDedupKey     String?            @unique(map: "uq_emar_dedup") @map("admin_dedup_key") @db.VarChar(128) // Stored Generated Column in MySQL
+  createdAt         DateTime           @default(now()) @map("created_at")
+
+  medicationOrder   PhaMedicationOrder @relation(fields: [medOrderId], references: [medOrderId], onDelete: Restrict)
+  encounter         EncEncounter       @relation(fields: [encounterId], references: [encounterId], onDelete: Restrict)
+  patient           PatPatient         @relation(fields: [patientId], references: [patientId], onDelete: Restrict)
+  bcmaScans         BcmaScan[]
+
+  @@index([encounterId], map: "idx_emar_enc")
+  @@index([scheduledDatetime], map: "idx_emar_schedule")
+  @@map("emar_administrations")
+}
+
+// ----------------------------------------------------------------------------
+// DOMAIN: bcma_ (Bar Code Medication Administration)
+// ----------------------------------------------------------------------------
+model BcmaScan {
+  scanId                  String             @id @default(uuid()) @map("scan_id") @db.Char(36)
+  adminId                 String             @map("admin_id") @db.Char(36)
+  patientId               String             @map("patient_id") @db.Char(36)
+  scannedWristbandCode    String             @map("scanned_wristband_code") @db.VarChar(100)
+  scannedMedicationBarcode String            @map("scanned_medication_barcode") @db.VarChar(100)
+  verificationResult      String             @map("verification_result") @db.VarChar(50)
+  scannedBy               String             @map("scanned_by") @db.Char(36)
+  scannedAt               DateTime           @default(now()) @map("scanned_at")
+  overrideReason          String?            @map("override_reason") @db.Text
+  supervisorOverrideId    String?            @map("supervisor_override_id") @db.Char(36)
+
+  administration          EmarAdministration @relation(fields: [adminId], references: [adminId], onDelete: Restrict)
+  patient                 PatPatient         @relation(fields: [patientId], references: [patientId], onDelete: Restrict)
+
+  @@map("bcma_scans")
+}
+
+// ----------------------------------------------------------------------------
+// DOMAIN: nur_ (Nursing Assessments & Plans)
+// ----------------------------------------------------------------------------
+model NurAssessment {
+  assessmentId   String       @id @default(uuid()) @map("assessment_id") @db.Char(36)
+  encounterId    String       @map("encounter_id") @db.Char(36)
+  patientId      String       @map("patient_id") @db.Char(36)
+  templateType   String       @map("template_type") @db.VarChar(50)
+  assessmentData Json         @map("assessment_data")
+  assessedBy     String       @map("assessed_by") @db.Char(36)
+  assessedAt     DateTime     @default(now()) @map("assessed_at")
+
+  encounter      EncEncounter @relation(fields: [encounterId], references: [encounterId], onDelete: Restrict)
+  patient        PatPatient   @relation(fields: [patientId], references: [patientId], onDelete: Restrict)
+
+  @@map("nur_assessments")
+}
+
+model NurCarePlan {
+  planId           String       @id @default(uuid()) @map("plan_id") @db.Char(36)
+  encounterId      String       @map("encounter_id") @db.Char(36)
+  nursingDiagnosis String       @map("nursing_diagnosis") @db.VarChar(255)
+  goal             String       @db.Text
+  intervention     String       @db.Text
+  evaluation       String?      @db.Text
+  status           String       @default("ACTIVE") @db.VarChar(30)
+  createdBy        String       @map("created_by") @db.Char(36)
+  createdAt        DateTime     @default(now()) @map("created_at")
+
+  encounter        EncEncounter @relation(fields: [encounterId], references: [encounterId], onDelete: Restrict)
+
+  @@map("nur_care_plans")
+}
+
+// ----------------------------------------------------------------------------
+// DOMAIN: medrec_ (Medication Reconciliation)
+// ----------------------------------------------------------------------------
+model MedrecReconciliation {
+  reconciliationId    String       @id @default(uuid()) @map("reconciliation_id") @db.Char(36)
+  encounterId         String       @map("encounter_id") @db.Char(36)
+  patientId           String       @map("patient_id") @db.Char(36)
+  stage               String       @db.VarChar(50)
+  homeMedicationName  String       @map("home_medication_name") @db.VarChar(255)
+  dosageInstruction   String       @map("dosage_instruction") @db.VarChar(255)
+  reconciliationAction String      @map("reconciliation_action") @db.VarChar(50)
+  actionReason        String?      @map("action_reason") @db.VarChar(255)
+  reconciledBy        String       @map("reconciled_by") @db.Char(36)
+  reconciledAt        DateTime     @default(now()) @map("reconciled_at")
+
+  encounter           EncEncounter @relation(fields: [encounterId], references: [encounterId], onDelete: Restrict)
+  patient             PatPatient   @relation(fields: [patientId], references: [patientId], onDelete: Restrict)
+
+  @@map("medrec_reconciliations")
+}
+
+// ----------------------------------------------------------------------------
+// DOMAIN: adr_ (Adverse Drug Reactions)
+// ----------------------------------------------------------------------------
+model AdrReport {
+  adrId            String       @id @default(uuid()) @map("adr_id") @db.Char(36)
+  encounterId      String       @map("encounter_id") @db.Char(36)
+  patientId        String       @map("patient_id") @db.Char(36)
+  drugId           String       @map("drug_id") @db.VarChar(50)
+  reactionSymptoms String       @map("reaction_symptoms") @db.Text
+  naranjoScore     Int?         @map("naranjo_score")
+  reportedBy       String       @map("reported_by") @db.Char(36)
+  reportedAt       DateTime     @default(now()) @map("reported_at")
+
+  encounter        EncEncounter @relation(fields: [encounterId], references: [encounterId], onDelete: Restrict)
+  patient          PatPatient   @relation(fields: [patientId], references: [patientId], onDelete: Restrict)
+  drug             MstDrug      @relation(fields: [drugId], references: [drugId], onDelete: Restrict)
+
+  @@map("adr_reports")
+}
+
+// ----------------------------------------------------------------------------
+// DOMAIN: lab_ (Laboratory)
+// ----------------------------------------------------------------------------
+model LabRequest {
+  labRequestId String       @id @default(uuid()) @map("lab_request_id") @db.Char(36)
+  orderId      String       @map("order_id") @db.Char(36)
+  encounterId  String       @map("encounter_id") @db.Char(36)
+  patientId    String       @map("patient_id") @db.Char(36)
+  testCode     String       @map("test_code") @db.VarChar(50)
+  testName     String       @map("test_name") @db.VarChar(255)
+  specimenType String       @map("specimen_type") @db.VarChar(100)
+  status       String       @default("REQUESTED") @db.VarChar(30)
+  requestedAt  DateTime     @default(now()) @map("requested_at")
+
+  order        OrdOrder     @relation(fields: [orderId], references: [orderId], onDelete: Restrict)
+  encounter    EncEncounter @relation(fields: [encounterId], references: [encounterId], onDelete: Restrict)
+  patient      PatPatient   @relation(fields: [patientId], references: [patientId], onDelete: Restrict)
+  results      LabResult[]
+
+  @@map("lab_requests")
+}
+
+model LabResult {
+  resultId     String     @id @default(uuid()) @map("result_id") @db.Char(36)
+  labRequestId String     @map("lab_request_id") @db.Char(36)
+  testItemCode String     @map("test_item_code") @db.VarChar(50)
+  testItemName String     @map("test_item_name") @db.VarChar(255)
+  resultValue  String     @map("result_value") @db.VarChar(255)
+  unit         String?    @db.VarChar(50)
+  referenceRange String?  @map("reference_range") @db.VarChar(100)
+  abnormalFlag String?    @map("abnormal_flag") @db.VarChar(20)
+  verifiedBy   String?    @map("verified_by") @db.Char(36)
+  verifiedAt   DateTime?  @map("verified_at")
+  createdAt    DateTime   @default(now()) @map("created_at")
+
+  labRequest   LabRequest @relation(fields: [labRequestId], references: [labRequestId], onDelete: Restrict)
+
+  @@map("lab_results")
+}
+
+// ----------------------------------------------------------------------------
+// DOMAIN: rad_ (Radiology)
+// ----------------------------------------------------------------------------
+model RadRequest {
+  radRequestId  String       @id @default(uuid()) @map("rad_request_id") @db.Char(36)
+  orderId       String       @map("order_id") @db.Char(36)
+  encounterId   String       @map("encounter_id") @db.Char(36)
+  patientId     String       @map("patient_id") @db.Char(36)
+  procedureName String       @map("procedure_name") @db.VarChar(255)
+  status        String       @default("PENDING") @db.VarChar(30)
+  reportText    String?      @map("report_text") @db.LongText
+  reportedAt    DateTime?    @map("reported_at")
+  radiologistId String?      @map("radiologist_id") @db.Char(36)
+
+  order         OrdOrder     @relation(fields: [orderId], references: [orderId], onDelete: Restrict)
+  encounter     EncEncounter @relation(fields: [encounterId], references: [encounterId], onDelete: Restrict)
+  patient       PatPatient   @relation(fields: [patientId], references: [patientId], onDelete: Restrict)
+
+  @@map("rad_requests")
+}
+
+// ----------------------------------------------------------------------------
+// DOMAIN: or_ (Operating Room)
+// ----------------------------------------------------------------------------
+model OrBooking {
+  bookingId       String              @id @default(uuid()) @map("booking_id") @db.Char(36)
+  encounterId     String              @map("encounter_id") @db.Char(36)
+  procedureName   String              @map("procedure_name") @db.VarChar(255)
+  plannedDatetime DateTime            @map("planned_datetime")
+  surgeonId       String              @map("surgeon_id") @db.Char(36)
+  status          String              @default("SCHEDULED") @db.VarChar(30)
+
+  encounter       EncEncounter        @relation(fields: [encounterId], references: [encounterId], onDelete: Restrict)
+  operationNotes  OrOperationNote[]
+  anesRecords     AnesRecord[]
+
+  @@map("or_bookings")
+}
+
+model OrOperationNote {
+  opNoteId             String    @id @default(uuid()) @map("op_note_id") @db.Char(36)
+  bookingId            String    @map("booking_id") @db.Char(36)
+  preOpDx              String    @map("pre_op_dx") @db.VarChar(255)
+  postOpDx             String    @map("post_op_dx") @db.VarChar(255)
+  operativeFindings    String    @map("operative_findings") @db.LongText
+  procedureDescription String    @map("procedure_description") @db.LongText
+  bloodLossMl          Int?      @map("blood_loss_ml")
+  startDatetime        DateTime  @map("start_datetime")
+  endDatetime          DateTime  @map("end_datetime")
+  primarySurgeonId     String    @map("primary_surgeon_id") @db.Char(36)
+  signedAt             DateTime? @map("signed_at")
+
+  booking              OrBooking @relation(fields: [bookingId], references: [bookingId], onDelete: Restrict)
+
+  @@map("or_operation_notes")
+}
+
+// ----------------------------------------------------------------------------
+// DOMAIN: anes_ (Anesthesia)
+// ----------------------------------------------------------------------------
+model AnesRecord {
+  recordId          String    @id @default(uuid()) @map("record_id") @db.Char(36)
+  bookingId         String    @map("booking_id") @db.Char(36)
+  anesthesiaType    String    @map("anesthesia_type") @db.VarChar(50)
+  asaClass          String    @map("asa_class") @db.VarChar(10)
+  anesthesiologistId String   @map("anesthesiologist_id") @db.Char(36)
+  startDatetime     DateTime  @map("start_datetime")
+  endDatetime       DateTime  @map("end_datetime")
+  complications     String?   @db.Text
+
+  booking           OrBooking @relation(fields: [bookingId], references: [bookingId], onDelete: Restrict)
+
+  @@map("anes_records")
+}
+
+// ----------------------------------------------------------------------------
+// DOMAIN: bb_ (Blood Bank)
+// ----------------------------------------------------------------------------
+model BbCrossmatchRequest {
+  requestId      String          @id @default(uuid()) @map("request_id") @db.Char(36)
+  encounterId    String          @map("encounter_id") @db.Char(36)
+  bloodComponent String          @map("blood_component") @db.VarChar(50)
+  unitsRequested Int             @map("units_requested")
+  status         String          @default("REQUESTED") @db.VarChar(30)
+  requestedAt    DateTime        @default(now()) @map("requested_at")
+
+  encounter      EncEncounter    @relation(fields: [encounterId], references: [encounterId], onDelete: Restrict)
+  transfusions   BbTransfusion[]
+
+  @@map("bb_crossmatch_requests")
+}
+
+model BbTransfusion {
+  transfusionId     String              @id @default(uuid()) @map("transfusion_id") @db.Char(36)
+  requestId         String              @map("request_id") @db.Char(36)
+  encounterId       String              @map("encounter_id") @db.Char(36)
+  unitBarcode       String              @map("unit_barcode") @db.VarChar(100)
+  bloodGroup        String              @map("blood_group") @db.VarChar(10)
+  rhFactor          String              @map("rh_factor") @db.VarChar(10)
+  dualVerifNurse1Id String              @map("dual_verif_nurse1_id") @db.Char(36)
+  dualVerifNurse2Id String              @map("dual_verif_nurse2_id") @db.Char(36)
+  startDatetime     DateTime            @map("start_datetime")
+  endDatetime       DateTime?           @map("end_datetime")
+  reactionNoted     Boolean             @default(false) @map("reaction_noted")
+  reactionNotes     String?             @map("reaction_notes") @db.Text
+
+  request           BbCrossmatchRequest @relation(fields: [requestId], references: [requestId], onDelete: Restrict)
+  encounter         EncEncounter        @relation(fields: [encounterId], references: [encounterId], onDelete: Restrict)
+
+  @@map("bb_transfusions")
+}
+
+// ----------------------------------------------------------------------------
+// DOMAIN: nut_ (Nutrition)
+// ----------------------------------------------------------------------------
+model NutDietOrder {
+  dietOrderId         String       @id @default(uuid()) @map("diet_order_id") @db.Char(36)
+  encounterId         String       @map("encounter_id") @db.Char(36)
+  dietType            String       @map("diet_type") @db.VarChar(100)
+  consistency         String       @db.VarChar(50)
+  specialInstructions String?      @map("special_instructions") @db.Text
+  orderedAt           DateTime     @default(now()) @map("ordered_at")
+
+  encounter           EncEncounter @relation(fields: [encounterId], references: [encounterId], onDelete: Restrict)
+
+  @@map("nut_diet_orders")
+}
+
+// ----------------------------------------------------------------------------
+// DOMAIN: ic_ (Infection Control)
+// ----------------------------------------------------------------------------
+model IcInfection {
+  infectionId   String       @id @default(uuid()) @map("infection_id") @db.Char(36)
+  encounterId   String       @map("encounter_id") @db.Char(36)
+  patientId     String       @map("patient_id") @db.Char(36)
+  pathogenName  String       @map("pathogen_name") @db.VarChar(255)
+  isHai         Boolean      @default(false) @map("is_hai")
+  isolationType String       @default("STANDARD") @map("isolation_type") @db.VarChar(50)
+  identifiedAt  DateTime     @default(now()) @map("identified_at")
+
+  encounter     EncEncounter @relation(fields: [encounterId], references: [encounterId], onDelete: Restrict)
+  patient       PatPatient   @relation(fields: [patientId], references: [patientId], onDelete: Restrict)
+
+  @@map("ic_infections")
+}
+
+// ----------------------------------------------------------------------------
+// DOMAIN: dsc_ (Discharge Summary)
+// ----------------------------------------------------------------------------
+model DscDischargeSummary {
+  summaryId            String       @id @default(uuid()) @map("summary_id") @db.Char(36)
+  encounterId          String       @map("encounter_id") @db.Char(36)
+  patientId            String       @map("patient_id") @db.Char(36)
+  dischargeCondition   String       @map("discharge_condition") @db.VarChar(100)
+  homeMedsSummary      String?      @map("home_meds_summary") @db.Text
+  followUpInstructions String?      @map("follow_up_instructions") @db.Text
+  signedBy             String?      @map("signed_by") @db.Char(36)
+  signedAt             DateTime?    @map("signed_at")
+  lockVersion          Int          @default(0) @map("lock_version")
+  createdAt            DateTime     @default(now()) @map("created_at")
+
+  encounter            EncEncounter @relation(fields: [encounterId], references: [encounterId], onDelete: Restrict)
+  patient              PatPatient   @relation(fields: [patientId], references: [patientId], onDelete: Restrict)
+
+  @@map("dsc_discharge_summaries")
+}
+
+// ----------------------------------------------------------------------------
+// DOMAIN: mr_ (Medical Records)
+// ----------------------------------------------------------------------------
+model MrMedicalRecord {
+  recordId     String       @id @default(uuid()) @map("record_id") @db.Char(36)
+  encounterId  String       @map("encounter_id") @db.Char(36)
+  chartStatus  String       @default("INCOMPLETE") @map("chart_status") @db.VarChar(50)
+  chartLocation String?     @map("chart_location") @db.VarChar(100)
+  deadlineDate DateTime     @map("deadline_date") @db.Date
+  finalizedAt  DateTime?    @map("finalized_at")
+  finalizedBy  String?      @map("finalized_by") @db.Char(36)
+
+  encounter    EncEncounter @relation(fields: [encounterId], references: [encounterId], onDelete: Restrict)
+
+  @@map("mr_medical_records")
+}
+
+// ----------------------------------------------------------------------------
+// DOMAIN: drg_ (DRG Coding)
+// ----------------------------------------------------------------------------
+model DrgCalculation {
+  calculationId  String       @id @default(uuid()) @map("calculation_id") @db.Char(36)
+  encounterId    String       @map("encounter_id") @db.Char(36)
+  drgVersion     String       @map("drg_version") @db.VarChar(20)
+  drgCode        String       @map("drg_code") @db.VarChar(20)
+  relativeWeight Decimal      @map("relative_weight") @db.Decimal(8, 4)
+  calculatedAt   DateTime     @default(now()) @map("calculated_at")
+
+  encounter      EncEncounter @relation(fields: [encounterId], references: [encounterId], onDelete: Restrict)
+
+  @@map("drg_calculations")
+}
+
+// ----------------------------------------------------------------------------
+// DOMAIN: claim_ (Claims Billing)
+// ----------------------------------------------------------------------------
+model ClaimBilling {
+  claimId      String       @id @default(uuid()) @map("claim_id") @db.Char(36)
+  encounterId  String       @map("encounter_id") @db.Char(36)
+  schemeType   String       @map("scheme_type") @db.VarChar(50)
+  totalCharges Decimal      @map("total_charges") @db.Decimal(12, 2)
+  claimStatus  String       @default("DRAFT") @map("claim_status") @db.VarChar(50)
+  createdAt    DateTime     @default(now()) @map("created_at")
+
+  encounter    EncEncounter @relation(fields: [encounterId], references: [encounterId], onDelete: Restrict)
+
+  @@map("claim_billing")
+}
+
+// ----------------------------------------------------------------------------
+// DOMAIN: qa_ (Quality & Incidents)
+// ----------------------------------------------------------------------------
+model QaIncident {
+  incidentId    String        @id @default(uuid()) @map("incident_id") @db.Char(36)
+  encounterId   String?       @map("encounter_id") @db.Char(36)
+  patientId     String?       @map("patient_id") @db.Char(36)
+  severityLevel String        @map("severity_level") @db.VarChar(20)
+  description   String        @db.Text
+  reportedBy    String        @map("reported_by") @db.Char(36)
+  reportedAt    DateTime      @default(now()) @map("reported_at")
+
+  encounter     EncEncounter? @relation(fields: [encounterId], references: [encounterId], onDelete: SetNull)
+  patient       PatPatient?   @relation(fields: [patientId], references: [patientId], onDelete: SetNull)
+
+  @@map("qa_incidents")
+}
+
+// ----------------------------------------------------------------------------
+// DOMAIN: int_ (HIMPRO Integration Sync Logs)
+// ----------------------------------------------------------------------------
+model IntSyncLog {
+  logId         String   @id @default(uuid()) @map("log_id") @db.Char(36)
+  syncDirection String   @default("HIMPRO_TO_PAPERLESS") @map("sync_direction") @db.VarChar(50)
+  sourceTable   String   @map("source_table") @db.VarChar(100)
+  sourceKey     String   @map("source_key") @db.VarChar(100)
+  targetTable   String   @map("target_table") @db.VarChar(100)
+  targetKey     String   @map("target_key") @db.VarChar(100)
+  syncStatus    String   @map("sync_status") @db.VarChar(50)
+  errorMessage  String?  @map("error_message") @db.Text
+  retryCount    Int      @default(0) @map("retry_count")
+  executedAt    DateTime @default(now()) @map("executed_at")
+
+  @@index([syncStatus, executedAt], map: "idx_int_sync_status")
+  @@map("int_sync_logs")
+}
+
+// ----------------------------------------------------------------------------
+// DOMAIN: audit_ (Append-Only Audit Events)
+// ----------------------------------------------------------------------------
+model AuditEvent {
+  eventId        BigInt   @id @default(autoincrement()) @map("event_id")
+  eventUuid      String   @unique @map("event_uuid") @db.Char(36)
+  eventTimestamp DateTime @default(now()) @map("event_timestamp")
+  actorId        String   @map("actor_id") @db.VarChar(64)
+  actorRole      String?  @map("actor_role") @db.VarChar(64)
+  ipAddress      String?  @map("ip_address") @db.VarChar(45)
+  action         String   @db.VarChar(64)
+  entityType     String   @map("entity_type") @db.VarChar(64)
+  entityId       String   @map("entity_id") @db.VarChar(64)
+  beforeState    Json?    @map("before_state")
+  afterState     Json?    @map("after_state")
+  checksum       String   @db.VarChar(128)
+
+  @@index([entityType, entityId], map: "idx_audit_entity")
+  @@index([eventTimestamp], map: "idx_audit_time")
+  @@index([actorId], map: "idx_audit_actor")
+  @@map("audit_events")
+}

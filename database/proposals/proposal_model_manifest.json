@@ -1,0 +1,459 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "manifestVersion": "1.0.0",
+  "project": "PDH IPD Paperless - Pluakdaeng Hospital",
+  "revision": "RC01",
+  "databaseEngine": "MySQL 8.x (Preferred: MySQL 8.4 LTS)",
+  "productionDatabase": "pdhipdnext_db",
+  "proposedCollation": "utf8mb4_0900_ai_ci",
+  "identifierCollation": "utf8mb4_bin",
+  "storageEngine": "InnoDB",
+  "totalTables": 46,
+  "totalPrismaModels": 46,
+  "domains": [
+    "auth_", "mst_", "pat_", "enc_", "adt_", "cln_", "dx_", "ord_",
+    "nur_", "pha_", "medrec_", "adr_", "emar_", "bcma_", "lab_", "rad_",
+    "or_", "anes_", "bb_", "nut_", "ic_", "dsc_", "mr_", "drg_",
+    "claim_", "qa_", "int_", "audit_", "sys_"
+  ],
+  "models": [
+    {
+      "modelName": "SysConfig",
+      "tableName": "sys_configs",
+      "domain": "sys_",
+      "primaryKey": "config_key",
+      "pkType": "VARCHAR(100)",
+      "lockVersion": false,
+      "clinicalSafetyNotes": "System-wide parameters; sensitive flags protected."
+    },
+    {
+      "modelName": "SysLock",
+      "tableName": "sys_locks",
+      "domain": "sys_",
+      "primaryKey": "lock_key",
+      "pkType": "VARCHAR(100)",
+      "lockVersion": false,
+      "clinicalSafetyNotes": "Distributed lock table for high-risk critical operations."
+    },
+    {
+      "modelName": "AuthUser",
+      "tableName": "auth_users",
+      "domain": "auth_",
+      "primaryKey": "user_id",
+      "pkType": "CHAR(36)",
+      "lockVersion": false,
+      "clinicalSafetyNotes": "Clinical staff authentication; professional license tracking."
+    },
+    {
+      "modelName": "AuthRole",
+      "tableName": "auth_roles",
+      "domain": "auth_",
+      "primaryKey": "role_id",
+      "pkType": "VARCHAR(50)",
+      "lockVersion": false,
+      "clinicalSafetyNotes": "RBAC role definitions for hospital privileges."
+    },
+    {
+      "modelName": "AuthUserRole",
+      "tableName": "auth_user_roles",
+      "domain": "auth_",
+      "primaryKey": ["user_id", "role_id"],
+      "pkType": "COMPOSITE",
+      "lockVersion": false,
+      "clinicalSafetyNotes": "Many-to-many user-role assignment."
+    },
+    {
+      "modelName": "AuthSession",
+      "tableName": "auth_sessions",
+      "domain": "auth_",
+      "primaryKey": "session_id",
+      "pkType": "CHAR(36)",
+      "lockVersion": false,
+      "clinicalSafetyNotes": "User login sessions with expiration enforcement."
+    },
+    {
+      "modelName": "MstWard",
+      "tableName": "mst_wards",
+      "domain": "mst_",
+      "primaryKey": "ward_id",
+      "pkType": "VARCHAR(50)",
+      "lockVersion": false,
+      "clinicalSafetyNotes": "Inpatient ward definitions."
+    },
+    {
+      "modelName": "MstBed",
+      "tableName": "mst_beds",
+      "domain": "mst_",
+      "primaryKey": "bed_id",
+      "pkType": "VARCHAR(50)",
+      "lockVersion": false,
+      "clinicalSafetyNotes": "Physical hospital bed units within wards."
+    },
+    {
+      "modelName": "MstIcd10",
+      "tableName": "mst_icd10",
+      "domain": "mst_",
+      "primaryKey": "code",
+      "pkType": "VARCHAR(20)",
+      "lockVersion": false,
+      "clinicalSafetyNotes": "Standard international diagnostic classification."
+    },
+    {
+      "modelName": "MstDrug",
+      "tableName": "mst_drugs",
+      "domain": "mst_",
+      "primaryKey": "drug_id",
+      "pkType": "VARCHAR(50)",
+      "lockVersion": false,
+      "clinicalSafetyNotes": "Hospital formulary and high-alert drug classifications."
+    },
+    {
+      "modelName": "PatPatient",
+      "tableName": "pat_patients",
+      "domain": "pat_",
+      "primaryKey": "patient_id",
+      "pkType": "CHAR(36)",
+      "lockVersion": true,
+      "clinicalSafetyNotes": "Canonical patient identity. Optimistic locking enforced."
+    },
+    {
+      "modelName": "PatExternalIdentifier",
+      "tableName": "pat_external_identifiers",
+      "domain": "pat_",
+      "primaryKey": "identifier_id",
+      "pkType": "CHAR(36)",
+      "lockVersion": false,
+      "clinicalSafetyNotes": "Provenance and external source identifier mapping (HN, Citizen ID)."
+    },
+    {
+      "modelName": "PatAllergy",
+      "tableName": "pat_allergies",
+      "domain": "pat_",
+      "primaryKey": "allergy_id",
+      "pkType": "CHAR(36)",
+      "lockVersion": false,
+      "clinicalSafetyNotes": "Critical drug allergy registry; verification status required."
+    },
+    {
+      "modelName": "EncEncounter",
+      "tableName": "enc_encounters",
+      "domain": "enc_",
+      "primaryKey": "encounter_id",
+      "pkType": "CHAR(36)",
+      "lockVersion": true,
+      "clinicalSafetyNotes": "Canonical hospital admission encounter. Optimistic locking."
+    },
+    {
+      "modelName": "EncExternalIdentifier",
+      "tableName": "enc_external_identifiers",
+      "domain": "enc_",
+      "primaryKey": "identifier_id",
+      "pkType": "CHAR(36)",
+      "lockVersion": false,
+      "clinicalSafetyNotes": "External encounter mapping (AN, VN, HIS episode keys)."
+    },
+    {
+      "modelName": "AdtBedAssignment",
+      "tableName": "adt_bed_assignments",
+      "domain": "adt_",
+      "primaryKey": "assignment_id",
+      "pkType": "CHAR(36)",
+      "lockVersion": false,
+      "generatedColumns": [
+        {
+          "column": "active_bed_key",
+          "expression": "CASE WHEN is_active = TRUE AND release_datetime IS NULL THEN bed_id ELSE NULL END",
+          "type": "STORED",
+          "uniqueConstraint": "uq_adt_active_bed"
+        }
+      ],
+      "clinicalSafetyNotes": "Ensures no two active encounters are assigned to the same physical bed simultaneously."
+    },
+    {
+      "modelName": "AdtTransfer",
+      "tableName": "adt_transfers",
+      "domain": "adt_",
+      "primaryKey": "transfer_id",
+      "pkType": "CHAR(36)",
+      "lockVersion": false,
+      "clinicalSafetyNotes": "Inter-ward patient transfers."
+    },
+    {
+      "modelName": "ClnClinicalNote",
+      "tableName": "cln_clinical_notes",
+      "domain": "cln_",
+      "primaryKey": "note_id",
+      "pkType": "CHAR(36)",
+      "lockVersion": true,
+      "clinicalSafetyNotes": "Medical documentation with digital signature immutability."
+    },
+    {
+      "modelName": "ClnDocumentVersion",
+      "tableName": "cln_document_versions",
+      "domain": "cln_",
+      "primaryKey": "version_id",
+      "pkType": "CHAR(36)",
+      "lockVersion": false,
+      "clinicalSafetyNotes": "Full audit snapshots of modified clinical notes."
+    },
+    {
+      "modelName": "ClnVitalSign",
+      "tableName": "cln_vital_signs",
+      "domain": "cln_",
+      "primaryKey": "vital_id",
+      "pkType": "CHAR(36)",
+      "lockVersion": false,
+      "clinicalSafetyNotes": "Patient physiological vitals tracking."
+    },
+    {
+      "modelName": "DxDiagnosis",
+      "tableName": "dx_diagnoses",
+      "domain": "dx_",
+      "primaryKey": "diagnosis_id",
+      "pkType": "CHAR(36)",
+      "lockVersion": false,
+      "generatedColumns": [
+        {
+          "column": "principal_dx_key",
+          "expression": "CASE WHEN is_principal = TRUE THEN encounter_id ELSE NULL END",
+          "type": "STORED",
+          "uniqueConstraint": "uq_dx_principal"
+        }
+      ],
+      "clinicalSafetyNotes": "Enforces exactly one Principal Diagnosis per hospital encounter."
+    },
+    {
+      "modelName": "OrdOrder",
+      "tableName": "ord_orders",
+      "domain": "ord_",
+      "primaryKey": "order_id",
+      "pkType": "CHAR(36)",
+      "lockVersion": false,
+      "clinicalSafetyNotes": "Idempotent clinical order header."
+    },
+    {
+      "modelName": "PhaMedicationOrder",
+      "tableName": "pha_medication_orders",
+      "domain": "pha_",
+      "primaryKey": "med_order_id",
+      "pkType": "CHAR(36)",
+      "lockVersion": true,
+      "clinicalSafetyNotes": "Pharmacist review, dosage instructions, and idempotency key."
+    },
+    {
+      "modelName": "EmarAdministration",
+      "tableName": "emar_administrations",
+      "domain": "emar_",
+      "primaryKey": "admin_id",
+      "pkType": "CHAR(36)",
+      "lockVersion": false,
+      "generatedColumns": [
+        {
+          "column": "admin_dedup_key",
+          "expression": "CONCAT(med_order_id, '_', DATE_FORMAT(scheduled_datetime, '%Y%m%d%H%i'))",
+          "type": "STORED",
+          "uniqueConstraint": "uq_emar_dedup"
+        }
+      ],
+      "clinicalSafetyNotes": "Prevents accidental duplicate administration records for the same medication slot."
+    },
+    {
+      "modelName": "BcmaScan",
+      "tableName": "bcma_scans",
+      "domain": "bcma_",
+      "primaryKey": "scan_id",
+      "pkType": "CHAR(36)",
+      "lockVersion": false,
+      "clinicalSafetyNotes": "5-Rights bedside barcode scanning verification log."
+    },
+    {
+      "modelName": "NurAssessment",
+      "tableName": "nur_assessments",
+      "domain": "nur_",
+      "primaryKey": "assessment_id",
+      "pkType": "CHAR(36)",
+      "lockVersion": false,
+      "clinicalSafetyNotes": "Structured nursing admission and daily assessments."
+    },
+    {
+      "modelName": "NurCarePlan",
+      "tableName": "nur_care_plans",
+      "domain": "nur_",
+      "primaryKey": "plan_id",
+      "pkType": "CHAR(36)",
+      "lockVersion": false,
+      "clinicalSafetyNotes": "Nursing care goals and interventions."
+    },
+    {
+      "modelName": "MedrecReconciliation",
+      "tableName": "medrec_reconciliations",
+      "domain": "medrec_",
+      "primaryKey": "reconciliation_id",
+      "pkType": "CHAR(36)",
+      "lockVersion": false,
+      "clinicalSafetyNotes": "Home medication reconciliation at admission and transfer."
+    },
+    {
+      "modelName": "AdrReport",
+      "tableName": "adr_reports",
+      "domain": "adr_",
+      "primaryKey": "adr_id",
+      "pkType": "CHAR(36)",
+      "lockVersion": false,
+      "clinicalSafetyNotes": "Adverse drug reaction reporting with Naranjo causality score."
+    },
+    {
+      "modelName": "LabRequest",
+      "tableName": "lab_requests",
+      "domain": "lab_",
+      "primaryKey": "lab_request_id",
+      "pkType": "CHAR(36)",
+      "lockVersion": false,
+      "clinicalSafetyNotes": "Laboratory test orders and specimen tracking."
+    },
+    {
+      "modelName": "LabResult",
+      "tableName": "lab_results",
+      "domain": "lab_",
+      "primaryKey": "result_id",
+      "pkType": "CHAR(36)",
+      "lockVersion": false,
+      "clinicalSafetyNotes": "Verified laboratory results with critical value flags."
+    },
+    {
+      "modelName": "RadRequest",
+      "tableName": "rad_requests",
+      "domain": "rad_",
+      "primaryKey": "rad_request_id",
+      "pkType": "CHAR(36)",
+      "lockVersion": false,
+      "clinicalSafetyNotes": "Radiological imaging orders and radiologist reports."
+    },
+    {
+      "modelName": "OrBooking",
+      "tableName": "or_bookings",
+      "domain": "or_",
+      "primaryKey": "booking_id",
+      "pkType": "CHAR(36)",
+      "lockVersion": false,
+      "clinicalSafetyNotes": "Operating room scheduling."
+    },
+    {
+      "modelName": "OrOperationNote",
+      "tableName": "or_operation_notes",
+      "domain": "or_",
+      "primaryKey": "op_note_id",
+      "pkType": "CHAR(36)",
+      "lockVersion": false,
+      "clinicalSafetyNotes": "Surgeon operative notes, findings, and blood loss."
+    },
+    {
+      "modelName": "AnesRecord",
+      "tableName": "anes_records",
+      "domain": "anes_",
+      "primaryKey": "record_id",
+      "pkType": "CHAR(36)",
+      "lockVersion": false,
+      "clinicalSafetyNotes": "Anesthesiologist perioperative log."
+    },
+    {
+      "modelName": "BbCrossmatchRequest",
+      "tableName": "bb_crossmatch_requests",
+      "domain": "bb_",
+      "primaryKey": "request_id",
+      "pkType": "CHAR(36)",
+      "lockVersion": false,
+      "clinicalSafetyNotes": "Blood component requests."
+    },
+    {
+      "modelName": "BbTransfusion",
+      "tableName": "bb_transfusions",
+      "domain": "bb_",
+      "primaryKey": "transfusion_id",
+      "pkType": "CHAR(36)",
+      "lockVersion": false,
+      "clinicalSafetyNotes": "Dual-nurse bedside verification and transfusion reaction monitoring."
+    },
+    {
+      "modelName": "NutDietOrder",
+      "tableName": "nut_diet_orders",
+      "domain": "nut_",
+      "primaryKey": "diet_order_id",
+      "pkType": "CHAR(36)",
+      "lockVersion": false,
+      "clinicalSafetyNotes": "Therapeutic inpatient diet orders."
+    },
+    {
+      "modelName": "IcInfection",
+      "tableName": "ic_infections",
+      "domain": "ic_",
+      "primaryKey": "infection_id",
+      "pkType": "CHAR(36)",
+      "lockVersion": false,
+      "clinicalSafetyNotes": "Infection control, pathogen surveillance, and isolation precautions."
+    },
+    {
+      "modelName": "DscDischargeSummary",
+      "tableName": "dsc_discharge_summaries",
+      "domain": "dsc_",
+      "primaryKey": "summary_id",
+      "pkType": "CHAR(36)",
+      "lockVersion": true,
+      "clinicalSafetyNotes": "Official discharge summary and follow-up plan."
+    },
+    {
+      "modelName": "MrMedicalRecord",
+      "tableName": "mr_medical_records",
+      "domain": "mr_",
+      "primaryKey": "record_id",
+      "pkType": "CHAR(36)",
+      "lockVersion": false,
+      "clinicalSafetyNotes": "Medical record completeness tracking and auditing."
+    },
+    {
+      "modelName": "DrgCalculation",
+      "tableName": "drg_calculations",
+      "domain": "drg_",
+      "primaryKey": "calculation_id",
+      "pkType": "CHAR(36)",
+      "lockVersion": false,
+      "clinicalSafetyNotes": "Thai DRG version and relative weight calculations."
+    },
+    {
+      "modelName": "ClaimBilling",
+      "tableName": "claim_billing",
+      "domain": "claim_",
+      "primaryKey": "claim_id",
+      "pkType": "CHAR(36)",
+      "lockVersion": false,
+      "clinicalSafetyNotes": "Hospital insurance scheme reimbursement claims."
+    },
+    {
+      "modelName": "QaIncident",
+      "tableName": "qa_incidents",
+      "domain": "qa_",
+      "primaryKey": "incident_id",
+      "pkType": "CHAR(36)",
+      "lockVersion": false,
+      "clinicalSafetyNotes": "Clinical risk and adverse event monitoring."
+    },
+    {
+      "modelName": "IntSyncLog",
+      "tableName": "int_sync_logs",
+      "domain": "int_",
+      "primaryKey": "log_id",
+      "pkType": "CHAR(36)",
+      "lockVersion": false,
+      "clinicalSafetyNotes": "HIMPRO integration ETL synchronization audit log."
+    },
+    {
+      "modelName": "AuditEvent",
+      "tableName": "audit_events",
+      "domain": "audit_",
+      "primaryKey": "event_id",
+      "pkType": "BIGINT AUTO_INCREMENT",
+      "lockVersion": false,
+      "clinicalSafetyNotes": "Cryptographically verifiable append-only audit trail."
+    }
+  ]
+}
